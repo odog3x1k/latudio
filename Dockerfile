@@ -7,7 +7,17 @@ ENV PIP_NO_CACHE_DIR=1
 RUN apt-get update && apt-get install -y \
     --no-install-recommends \
     git curl wget ffmpeg libgl1 libglib2.0-0 \
+    python3-venv \
     && rm -rf /var/lib/apt/lists/*
+
+# Create Latudio's Python environment
+RUN python -m venv --system-site-packages /opt/venv
+
+ENV VIRTUAL_ENV=/opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+# Verify access to the existing PyTorch installation
+RUN python -c "import torch; print(torch.__version__); print(torch.version.cuda)"
 
 WORKDIR /root
 
@@ -23,6 +33,8 @@ RUN python -m pip install \
     jupyterlab==4.4.3 \
     jupyter-server==2.16.0 \
     jupyter-server-proxy==4.6.1
+
+RUN python -c "import torch; import torchvision; import torchaudio; import jupyter_server; print('Dependency imports successful')"
 
 COPY start.sh /usr/local/bin/latudio-start.sh
 
