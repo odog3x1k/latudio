@@ -1,0 +1,77 @@
+name: Build Latudio
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - Dockerfile
+      - start.sh
+      - .github/workflows/build.yml
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          df -h
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          docker system prune -af
+          df -h
+
+      - name: Set image name
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - name: Build Latudio image
+        run: |
+          docker build \
+            --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}" \
+            -t "$IMAGE:latest" \
+            -t "$IMAGE:$GITHUB_SHA" .
+
+      - name: Verify installed software
+        run: |
+          docker run --rm --entrypoint python "$IMAGE:latest" \
+            -c "import torch; print(torch.__version__); print(torch.version.cuda)"
+          docker run --rm --entrypoint jupyter "$IMAGE:latest" \
+            lab --version
+
+      - name: Test fail-closed authentication
+        run: |
+          if docker run --rm "$IMAGE:latest" > startup.log 2>&1; then
+            echo "ERROR: Startup unexpectedly succeeded."
+            exit 1
+          fi
+          grep -F "LATUDIO_PASSWORD must contain at least 16 characters." startup.log
+          echo "Missing-password rejection passed."
+
+      - name: Log in to GitHub Container Registry
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io \
+            -u "$GITHUB_ACTOR" --password-stdin
+
+      - name: Publish Latudio image
+        run: |
+          docker push "$IMAGE:latest"
+          docker push "$IMAGE:$GITHUB_SHA"
+
+      - name: Display image information
+        run: |
+          docker image ls "$IMAGE"
+          echo "Published image: $IMAGE:latest"
